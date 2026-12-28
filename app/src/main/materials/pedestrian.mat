@@ -1,0 +1,208 @@
+// Instanced 3D articulated walking pedestrians along both city sidewalks.
+// Ten 3D people per chunk side: each walks forward (+Z) or backward (-Z) along the clear footpath
+// (|x| = 9.95..11.85 m, clear of curb trees and streetlamps), swinging arms and legs with knee/elbow
+// flexion, natural diverse skin/hair/clothing colours, backpacks, and 3D rain umbrellas.
+//
+// uv0.x = surface u, uv0.y = material zone (0.1 skin, 0.3 hair, 0.5 coat, 0.7 trousers, 0.85 shoes, 0.95 umbrella/bag)
+// uv1.x = extra instance index (Web repeat), uv1.y = partId + limbFactor (0 torso/head, 1 L-arm, 2 R-arm, 3 L-leg, 4 R-leg, 5 bag, 6 umbrella)
+material {
+    name : pedestrian,
+    instanced : true,
+    flipUV : false,
+    shadingModel : lit,
+    requires : [ uv0, uv1, tangents ],
+    variables : [
+        { name : surface, precision : high },
+        { name : traits, precision : high }
+    ],
+    parameters : [
+        { type : float, name : seed },
+        { type : float, name : tunnel },
+        { type : float, name : rain },
+        { type : float, name : time },
+        { type : float3, name : lampColor }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, stereo ]
+}
+
+vertex {
+    uint hashu(uint x) {
+        x ^= x >> 16u; x *= 0x7feb352du;
+        x ^= x >> 15u; x *= 0x846ca68bu;
+        return x ^ (x >> 16u);
+    }
+
+    float rnd(inout uint s) {
+        s = hashu(s + 0x9e3779b9u);
+        return float(s >> 8u) / 16777216.0;
+    }
+
+    vec3 rotXVec(vec3 v, float a) {
+        float c = cos(a);
+        float s = sin(a);
+        return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+    }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        int index = getInstanceIndex() + int(material.uv1.x + 0.5);
+        uint s = hashu(uint(index) * 7919u + uint(materialParams.seed) * 104729u + 53u);
+        float r0 = rnd(s);
+        float r1 = rnd(s);
+        float r2 = rnd(s);
+        float r3 = rnd(s);
+        float r4 = rnd(s);
+        float r5 = rnd(s);
+
+        int part = int(floor(material.uv1.y + 0.0005));
+        float dist = clamp(material.uv1.y - float(part), 0.0, 1.0);
+
+        bool hasUmbrella = materialParams.rain > 0.5 && r5 < 0.48;
+        bool hasBag = !hasUmbrella && r5 > 0.62;
+
+        // Walk speed 1.15..1.58 m/s, facing +Z (dir = 1) or -Z (dir = -1) along the sidewalk!
+        float dir = r0 < 0.5 ? 1.0 : -1.0;
+        float speed = 1.15 + r2 * 0.43;
+        float phase = materialParams.time * speed * 3.5 + r4 * 6.2831853;
+        float stride = sin(phase);
+        float bob = abs(cos(phase)) * 0.022;
+
+        vec3 p = getPosition().xyz;
+        mat3 modelToWorld = mat3(getWorldFromModelMatrix());
+        vec3 n = transpose(modelToWorld) * material.worldNormal;
+
+        // Collapse optional accessories when unused.
+        if ((part == 5 && !hasBag) || (part == 6 && !hasUmbrella)) {
+            p = vec3(0.0, 1.1, 0.0);
+        } else if (part == 1) {
+            // Left arm swings opposite to left leg around shoulder (-0.205, 1.39, 0).
+            float a = -stride * 0.36;
+            vec3 pivot = vec3(-0.205, 1.39, 0.0);
+            p = pivot + rotXVec(p - pivot, a);
+            n = rotXVec(n, a);
+        } else if (part == 2) {
+            // Right arm: held forward gripping the umbrella handle, or swinging naturally.
+            float a = hasUmbrella ? -0.92 + stride * 0.04 : stride * 0.36;
+            vec3 pivot = vec3(0.205, 1.39, 0.0);
+            p = pivot + rotXVec(p - pivot, a);
+            n = rotXVec(n, a);
+        } else if (part == 3 || part == 4) {
+            // Left (3) and Right (4) legs swing in opposite phase with realistic knee flexion!
+            float sgn = part == 3 ? 1.0 : -1.0;
+            float hipAngle = -stride * sgn * 0.42;
+            float lift = max(0.0, sgn * cos(phase));
+            float kneeBend = lift * 0.55 * smoothstep(0.42, 0.88, dist);
+            float totalAngle = hipAngle + kneeBend;
+            vec3 hip = vec3(part == 3 ? -0.095 : 0.095, 0.86, 0.0);
+            vec3 q = p - hip;
+            // Bend below knee (~0.40 m below hip) so trailing foot lifts cleanly off the ground.
+            if (dist > 0.45) {
+                vec3 knee = vec3(0.0, -0.39, 0.0);
+                q = knee + rotXVec(q - knee, kneeBend);
+            }
+            p = hip + rotXVec(q, hipAngle);
+            n = rotXVec(n, totalAngle);
+        }
+
+        // Subtle stature variation & gait bounce.
+        vec3 stature = vec3(0.94 + r3 * 0.14, 0.92 + r2 * 0.15, 0.94 + r3 * 0.14);
+        p = p * stature + vec3(0.0, bob, 0.0);
+
+        // Orient along the sidewalk (+Z or -Z) and advance continuously along the 60 m block.
+        p.x *= dir;
+        p.z *= dir;
+        n.x *= dir;
+        n.z *= dir;
+
+        float laneX = 10.05 + r3 * 1.85;
+        float travelZ = -fract(r1 + dir * materialParams.time * (speed / 60.0)) * 60.0;
+        vec3 origin = vec3(laneX, materialParams.tunnel > 0.5 ? -80.0 : 0.16, travelZ);
+
+        material.worldPosition = getWorldFromModelMatrix() * vec4(p + origin, 1.0);
+        material.worldNormal = normalize(modelToWorld * n);
+        material.surface = vec4(material.uv0, p.y, -origin.z);
+        material.traits = vec4(r1, r2, r3, r4);
+    }
+}
+
+fragment {
+    vec3 pickSkin(float t) {
+        if (t < 0.22) return vec3(0.58, 0.41, 0.32);
+        if (t < 0.46) return vec3(0.44, 0.29, 0.21);
+        if (t < 0.68) return vec3(0.30, 0.19, 0.13);
+        if (t < 0.86) return vec3(0.16, 0.10, 0.07);
+        return vec3(0.64, 0.48, 0.39);
+    }
+
+    vec3 pickCoat(float t) {
+        if (t < 0.16) return vec3(0.34, 0.23, 0.13); // camel wool trench coat
+        if (t < 0.34) return vec3(0.045, 0.065, 0.13); // midnight navy puffer
+        if (t < 0.50) return vec3(0.055, 0.058, 0.065); // charcoal overcoat
+        if (t < 0.65) return vec3(0.24, 0.045, 0.055); // burgundy rain jacket
+        if (t < 0.80) return vec3(0.09, 0.12, 0.075); // olive parka
+        if (t < 0.92) return vec3(0.42, 0.40, 0.35); // stone mac
+        return vec3(0.48, 0.30, 0.06); // amber rain slicker
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float u = variable_surface.x;
+        float zone = variable_surface.y;
+        float localY = variable_surface.z;
+        float chunkZ = variable_surface.w;
+        vec4 tr = variable_traits;
+
+        float grain = 0.93 + 0.07 * sin(u * 37.699 + localY * 28.0);
+        vec3 col;
+        float roughness = 0.72;
+
+        if (zone < 0.20) {
+            col = pickSkin(fract(tr.x * 5.3 + tr.w));
+            roughness = 0.52;
+        } else if (zone < 0.40) {
+            // Hair / beanie.
+            float h = fract(tr.y * 7.1);
+            col = h < 0.45 ? vec3(0.025, 0.022, 0.020)
+                : h < 0.72 ? vec3(0.09, 0.055, 0.032)
+                : h < 0.88 ? vec3(0.22, 0.14, 0.07) : vec3(0.14, 0.15, 0.18);
+            roughness = 0.65;
+        } else if (zone < 0.60) {
+            col = pickCoat(fract(tr.z * 3.7 + tr.x)) * grain;
+            // Subtle coat lapel / center-zipper seam.
+            float seam = 1.0 - 0.22 * smoothstep(0.03, 0.0, abs(u - 0.5));
+            col *= seam;
+            roughness = tr.z > 0.65 ? 0.38 : 0.70;
+        } else if (zone < 0.78) {
+            // Denim jeans, dark slacks, or chinos.
+            float p = fract(tr.w * 4.3);
+            col = (p < 0.45 ? vec3(0.045, 0.075, 0.14)
+                 : p < 0.80 ? vec3(0.04, 0.042, 0.048)
+                            : vec3(0.18, 0.15, 0.11)) * grain;
+            roughness = 0.78;
+        } else if (zone < 0.90) {
+            // Sneakers / leather boots with subtle lighter sole rim.
+            float sole = 1.0 - smoothstep(0.02, 0.045, localY);
+            vec3 upper = tr.y < 0.5 ? vec3(0.03, 0.03, 0.035) : vec3(0.12, 0.07, 0.04);
+            col = mix(upper, tr.x < 0.45 ? vec3(0.45, 0.45, 0.44) : vec3(0.02, 0.02, 0.02), sole);
+            roughness = 0.48;
+        } else {
+            // Umbrella canopy / backpack: glossy wet nylon with subtle rib shading.
+            float uCol = fract(tr.x * 2.9 + 0.3);
+            col = uCol < 0.35 ? vec3(0.03, 0.035, 0.045)
+                : uCol < 0.62 ? vec3(0.04, 0.10, 0.22)
+                : uCol < 0.82 ? vec3(0.28, 0.04, 0.05) : vec3(0.32, 0.34, 0.36);
+            col *= 0.88 + 0.12 * cos(u * 50.265);
+            roughness = 0.26;
+        }
+
+        // Grounding foot AO + streetlamp & shopfront warm bounce light.
+        float ao = mix(0.55, 1.0, smoothstep(0.0, 0.35, localY));
+        col *= ao;
+        float lampDist = min(abs(chunkZ - 15.0), abs(chunkZ - 45.0));
+        float lampPool = 0.22 + 0.75 * exp(-lampDist * lampDist * 0.01);
+
+        material.baseColor = vec4(col, 1.0);
+        material.metallic = 0.0;
+        material.roughness = roughness;
+        material.emissive = vec4(col * materialParams.lampColor * lampPool * smoothstep(0.1, 1.7, localY), 0.0);
+    }
+}

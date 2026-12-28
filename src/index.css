@@ -1,0 +1,133 @@
+@import "tailwindcss" source("./");
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 500;
+  src: url("../app/src/main/res/font/barlow_condensed_medium.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 600;
+  src: url("../app/src/main/res/font/barlow_condensed_semi_bold.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 700;
+  font-style: italic;
+  src: url("../app/src/main/res/font/barlow_condensed_bold_italic.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Barlow";
+  font-weight: 400;
+  src: url("./assets/fonts/Barlow-Regular.ttf") format("truetype");
+}
+
+@theme {
+  --font-sans: "Barlow", system-ui, sans-serif;
+  --font-race: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --color-ink: #07090c;
+  --color-signal: #ffc21a;
+  --color-paper: #f3f5f4;
+  --color-mist: #b4c0c4;
+  --color-flame: #74cbff;
+  --color-danger: #ff5436;
+}
+
+html {
+  color-scheme: dark;
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-signal);
+  outline-offset: 3px;
+}
+
+/* Wordmark, scores and speed. */
+.display {
+  font-family: var(--font-race);
+  font-weight: 700;
+  font-style: italic;
+  font-feature-settings: "tnum";
+  line-height: 0.88;
+}
+
+.action {
+  font-family: var(--font-race);
+  font-weight: 600;
+}
+
+/* Same lean as the race number on the car. */
+.slant {
+  --lean: 0.6rem;
+  clip-path: polygon(var(--lean) 0, 100% 0, calc(100% - var(--lean)) 100%, 0 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Radial speed lines that fan out from the vanishing point. Intensity and speed are set inline. */
+.fx-lines {
+  background: repeating-conic-gradient(from 0deg, rgba(243, 245, 244, 0.5) 0deg 0.5deg, transparent 0.5deg 6.5deg);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 46%, transparent 0 26%, #000 64%, #000 100%);
+  mask-image: radial-gradient(ellipse at 50% 46%, transparent 0 26%, #000 64%, #000 100%);
+  animation: fx-ray 16s linear infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes fx-ray {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Water on the lens: each drop swells, then slides down the glass and fades. */
+.fx-drop {
+  position: absolute;
+  border-radius: 50% 50% 46% 46%;
+  background: radial-gradient(ellipse at 38% 28%, rgba(255, 255, 255, 0.92), rgba(200, 228, 240, 0.32) 42%, rgba(130, 160, 180, 0.1) 70%);
+  box-shadow: 0 0 6px rgba(180, 215, 235, 0.25);
+  filter: blur(0.4px);
+  animation-name: fx-drop;
+  animation-timing-function: cubic-bezier(0.5, 0.05, 0.6, 0.95);
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes fx-drop {
+  0% {
+    transform: translate3d(0, -30%, 0) scale(0.5, 0.4);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--o, 0.25);
+  }
+  35% {
+    transform: translate3d(calc(var(--dx, 0px) * 0.3), 24vh, 0) scale(0.9, 0.8);
+    opacity: var(--o, 0.25);
+  }
+  100% {
+    transform: translate3d(var(--dx, 0px), 112vh, 0) scale(1.05, 1.5);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-lines,
+  .fx-drop {
+    animation: none;
+  }
+  .fx-drop {
+    opacity: var(--o, 0.25) !important;
+    transform: translate3d(0, 30vh, 0);
+  }
+}

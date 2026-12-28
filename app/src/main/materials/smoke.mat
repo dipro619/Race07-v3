@@ -1,0 +1,52 @@
+// Crash smoke: a burst of camera-facing puffs that expands and rises. Driven by one "age" clock.
+// position.xyz = random seed, uv0 = sprite corner.
+material {
+    name : smoke,
+    flipUV : false,
+    requires : [ uv0 ],
+    shadingModel : unlit,
+    blending : fade,
+    depthWrite : false,
+    culling : none,
+    requires : [ uv0 ],
+    variables : [ { name : puff, precision : high } ],
+    parameters : [
+        { type : float3, name : origin },
+        { type : float, name : age },
+        { type : float, name : opacity },
+        { type : float3, name : tint }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, stereo, directionalLighting, dynamicLighting ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 rnd = getPosition().xyz;
+        float age = materialParams.age;
+        float t = clamp(age / 2.8, 0.0, 1.0);
+        vec3 p = materialParams.origin;
+        p.x += (rnd.x - 0.5) * (1.2 + 5.5 * t);
+        p.z += (rnd.y - 0.5) * (1.4 + 6.0 * t) + t * 2.6;
+        p.y = max(p.y + 0.2 + t * (0.7 + rnd.z * 2.6), 0.12);
+        float size = mix(0.45, 3.2, t) * (0.6 + 0.6 * rnd.z);
+        vec4 world = getWorldFromModelMatrix() * vec4(p, 1.0);
+        mat4 camera = getWorldFromViewMatrix();
+        vec2 corner = material.uv0 - 0.5;
+        world.xyz += (camera[0].xyz * corner.x + camera[1].xyz * corner.y) * size;
+        material.worldPosition = world;
+        float fade = pow(1.0 - t, 1.5) * smoothstep(0.0, 0.06, age) * materialParams.opacity;
+        material.puff = vec4(material.uv0, fade, rnd.z);
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 d = variable_puff.xy * 2.0 - 1.0;
+        float soft = max(0.0, 1.0 - dot(d, d));
+        float grain = 0.7 + 0.3 * sin(d.x * 7.0 + variable_puff.w * 31.0) * sin(d.y * 9.0 + variable_puff.w * 17.0);
+        float a = clamp(soft * soft * grain * variable_puff.z, 0.0, 1.0);
+        if (a < 0.004) discard;
+        material.baseColor = vec4(materialParams.tint, a);
+    }
+}

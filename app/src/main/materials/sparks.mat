@@ -1,0 +1,56 @@
+// Crash sparks: short hot streaks thrown out from the impact point. Re-launched in bursts while
+// `age` is under a second. position.xyz = random seed, uv0.x = -1..1 across, uv0.y = 0 tail..1 head.
+material {
+    name : sparks,
+    flipUV : false,
+    requires : [ uv0 ],
+    shadingModel : unlit,
+    blending : add,
+    depthWrite : false,
+    culling : none,
+    requires : [ uv0 ],
+    variables : [ { name : spark, precision : high } ],
+    parameters : [
+        { type : float3, name : origin },
+        { type : float, name : age },
+        { type : float, name : opacity }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, stereo, directionalLighting, dynamicLighting ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 rnd = getPosition().xyz;
+        float age = materialParams.age;
+        float cycle = fract(age * (2.2 + rnd.x * 1.8) + rnd.y);
+        float t = cycle * 0.5;
+        vec3 dir = normalize(vec3((rnd.x - 0.5) * 2.4, rnd.y * 1.5 + 0.3, (rnd.z - 0.5) * 2.2 + 0.9));
+        float speed = 4.0 + rnd.y * 5.0;
+        vec3 p = materialParams.origin + dir * t * speed;
+        p.y = max(p.y - 4.9 * t * t, 0.05);
+        vec3 vel = normalize(dir * speed + vec3(0.0, -9.8 * t, 0.0));
+
+        vec4 world = getWorldFromModelMatrix() * vec4(p, 1.0);
+        mat4 camera = getWorldFromViewMatrix();
+        vec3 toCam = normalize(camera[3].xyz - world.xyz);
+        vec3 across = normalize(cross(vel, toCam) + vec3(1e-5));
+        vec2 corner = material.uv0;
+        float len = 0.12 + rnd.z * 0.26;
+        world.xyz += vel * (corner.y - 1.0) * len + across * corner.x * 0.014;
+        material.worldPosition = world;
+        float life = (1.0 - cycle) * step(age, 1.1) * materialParams.opacity;
+        material.spark = vec4(corner, life, rnd.x);
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float across = 1.0 - abs(variable_spark.x);
+        float along = variable_spark.y;
+        float a = clamp(across * along * variable_spark.z, 0.0, 1.0);
+        if (a < 0.004) discard;
+        vec3 hot = mix(vec3(1.0, 0.94, 0.72), vec3(1.0, 0.42, 0.10), variable_spark.w);
+        material.baseColor = vec4(hot * a * 4.5, 0.0);
+    }
+}

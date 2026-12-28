@@ -1,0 +1,39 @@
+// Additive camera-facing halo for coins and pickups. One quad, scaled by uv radius.
+// position.xy = -1..1, uv0 = 0..1.
+material {
+    name : glow,
+    flipUV : false,
+    requires : [ uv0 ],
+    shadingModel : unlit,
+    blending : add,
+    depthWrite : false,
+    culling : none,
+    parameters : [
+        { type : float3, name : color },
+        { type : float, name : size },
+        { type : float, name : opacity }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, stereo, directionalLighting, dynamicLighting ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec4 world = getWorldFromModelMatrix() * vec4(0.0, 0.0, 0.0, 1.0);
+        mat4 camera = getWorldFromViewMatrix();
+        vec2 corner = getPosition().xy * materialParams.size;
+        world.xyz += camera[0].xyz * corner.x + camera[1].xyz * corner.y;
+        material.worldPosition = world;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 d = getUV0() * 2.0 - 1.0;
+        float r = length(d);
+        float falloff = max(0.0, 1.0 - r);
+        // Soft bloom plus a tighter core so the sprite reads like a light, not a disc.
+        float glow = falloff * falloff * 0.35 + pow(falloff, 6.0) * 1.1;
+        material.baseColor = vec4(materialParams.color * glow * materialParams.opacity, 0.0);
+    }
+}
