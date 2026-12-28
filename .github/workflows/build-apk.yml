@@ -33,17 +33,19 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
-      # Uploading a repository through the GitHub website drops the executable bit.
-      - name: Make the Gradle wrapper executable
-        run: chmod +x ./gradlew
+      # The wrapper jar is not in the repository, so install Gradle directly.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
       - name: Run the gameplay tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: gradle testDebugUnitTest --stacktrace
 
       - name: Build the debug and release APKs
         env:
           VERSION_CODE: ${{ github.run_number }}
-        run: ./gradlew assembleDebug assembleRelease --stacktrace
+        run: gradle assembleDebug assembleRelease --stacktrace
 
       # Fails the build if a dependency ever sneaks in a network permission.
       - name: Verify the APK is offline-only
